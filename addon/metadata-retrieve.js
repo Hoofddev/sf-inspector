@@ -262,7 +262,6 @@ class Model {
       );
 
       logMsg("(Finished)");
-      this.spinnerCount--;
 
       // Process the ZIP response
       let zipBin = Uint8Array.from(atob(res.zipFile), c => c.charCodeAt(0));
@@ -280,6 +279,11 @@ class Model {
       this.didUpdate();
     } catch (e) {
       this.logError(e);
+    } finally {
+      // Pairs with the increment in onStartClick. In finally, so a failed retrieve no longer leaves
+      // the spinner overlay up; clamped so a stray extra decrement can never make it negative.
+      this.spinnerCount = Math.max(0, this.spinnerCount - 1);
+      this.didUpdate();
     }
   }
 
@@ -531,6 +535,9 @@ class App extends React.Component {
     this.onCopyMetadataXml = this.onCopyMetadataXml.bind(this);
     this.onDownloadMetadataXml = this.onDownloadMetadataXml.bind(this);
     this.state = {};
+    // Bumped for every metadata preview that is opened (and on close), so a response that arrives
+    // after a newer preview was requested is recognised as stale and dropped.
+    this.metadataPreviewRequestId = 0;
     this.packageXmlHighlightGuard = createChangeGuard();
     this.modalXmlHighlightGuard = createChangeGuard();
     this.wasMetadataModalVisible = false;
@@ -886,24 +893,39 @@ class App extends React.Component {
   }
   async onViewMetadata(metadataType, metadataName) {
     let {model} = this.props;
+    const requestId = ++this.metadataPreviewRequestId;
+    // Remember the row's preview button, so closing the modal can put keyboard focus back there
+    // instead of dropping it on the page body.
+    const trigger = document.activeElement;
+    this.metadataPreviewTrigger = trigger && trigger.classList && trigger.classList.contains("sfir-metadata-preview") ? trigger : null;
+    // metadataPreviewStatus is what copy and download check: "loading", "ready", "empty" or
+    // "error". metadataXmlContent is only what the modal shows, so a component whose content
+    // happens to read "Loading..." or start with "Error" is still treated as content.
     this.setState({
       showMetadataModal: true,
+      metadataPreviewStatus: "loading",
       metadataXmlContent: "Loading...",
       metadataFileName: metadataName,
       metadataType
     });
     model.didUpdate();
 
+    const isCurrent = () => requestId === this.metadataPreviewRequestId;
     model.spinFor(
       model.retrieveSingleMetadata(metadataType, metadataName).then(result => {
+        if (!isCurrent()) {
+          return;
+        }
         if (result && result.content) {
           this.setState({
+            metadataPreviewStatus: "ready",
             metadataXmlContent: result.content,
             metadataFileName: metadataName,
             metadataType
           });
         } else {
           this.setState({
+            metadataPreviewStatus: "empty",
             metadataXmlContent: "No content found",
             metadataFileName: metadataName,
             metadataType
@@ -912,7 +934,11 @@ class App extends React.Component {
         model.didUpdate();
       }).catch(error => {
         console.error(error);
+        if (!isCurrent()) {
+          return;
+        }
         this.setState({
+          metadataPreviewStatus: "error",
           metadataXmlContent: "Error retrieving metadata: " + error.message,
           metadataFileName: metadataName,
           metadataType
@@ -922,17 +948,26 @@ class App extends React.Component {
     );
   }
   onCloseMetadataModal() {
+    // A preview still in flight must not write into the closed (or a later) modal.
+    this.metadataPreviewRequestId++;
+    const trigger = this.metadataPreviewTrigger;
+    this.metadataPreviewTrigger = null;
     this.setState({
       showMetadataModal: false,
+      metadataPreviewStatus: null,
       metadataXmlContent: null,
       metadataFileName: null,
       metadataType: null
+    }, () => {
+      if (trigger && trigger.isConnected) {
+        trigger.focus();
+      }
     });
     this.props.model.didUpdate();
   }
   onCopyMetadataXml() {
-    const {metadataXmlContent} = this.state;
-    if (!metadataXmlContent || metadataXmlContent === "Loading..." || metadataXmlContent.startsWith("Error")) {
+    const {metadataXmlContent, metadataPreviewStatus} = this.state;
+    if (metadataPreviewStatus !== "ready") {
       return;
     }
     copyToClipboard(metadataXmlContent);
@@ -947,8 +982,8 @@ class App extends React.Component {
     model.didUpdate();
   }
   onDownloadMetadataXml() {
-    const {metadataXmlContent, metadataFileName, metadataType} = this.state;
-    if (!metadataXmlContent || metadataXmlContent === "Loading..." || metadataXmlContent.startsWith("Error")) {
+    const {metadataXmlContent, metadataFileName, metadataType, metadataPreviewStatus} = this.state;
+    if (metadataPreviewStatus !== "ready") {
       return;
     }
     let {model} = this.props;
@@ -995,9 +1030,11 @@ class App extends React.Component {
           title: "Metadata: " + (this.state.metadataFileName || ""),
           onCancel: this.onCloseMetadataModal,
           onCopy: this.onCopyMetadataXml,
+          copyDisabled: this.state.metadataPreviewStatus !== "ready",
           copyLabel: "Copy",
           copyIconName: "symbols.svg#copy",
           onConfirm: this.onDownloadMetadataXml,
+          confirmDisabled: this.state.metadataPreviewStatus !== "ready",
           confirmLabel: "Download",
           confirmIconName: "symbols.svg#download",
           cancelLabel: "Close",
@@ -1215,18 +1252,7 @@ class ObjectSelector extends React.Component {
     this.onSelectMeta = this.onSelectMeta.bind(this);
     this.onSelectChild = this.onSelectChild.bind(this);
     this.onViewMetadataClick = this.onViewMetadataClick.bind(this);
-    this.onMouseEnter = this.onMouseEnter.bind(this);
-    this.onMouseLeave = this.onMouseLeave.bind(this);
     props.metadataObject.childXmlNames = [];
-    this.state = {
-      hoveredItem: null
-    };
-  }
-  onMouseEnter(item) {
-    this.setState({hoveredItem: item});
-  }
-  onMouseLeave() {
-    this.setState({hoveredItem: null});
   }
   onViewMetadataClick(e, metadataType, metadataName) {
     e.stopPropagation();
@@ -1484,7 +1510,7 @@ class ObjectSelector extends React.Component {
         children.map(child => {
           const metadataType = child.type || parentType || metadataObject.xmlName;
           const metadataName = child.fullName;
-          const isHovered = this.state.hoveredItem === child.fullName;
+          const canPreview = !child.isFolder && !metadataType.toLowerCase().includes("bundle");
           const itemKey = parentXmlName + "_li_" + child.fullName;
           const toggleLabel = child.isFolder
             ? child.fullName + ", press Enter to " + (child.expanded ? "collapse" : "open") + " the list of " + child.fullName + " items"
@@ -1512,8 +1538,6 @@ class ObjectSelector extends React.Component {
                 className: "slds-accordion__summary",
                 title: child.fullName,
                 onClick: (e) => this.onSelectChild(child, e),
-                onMouseEnter: () => !child.isFolder && this.onMouseEnter(child.fullName),
-                onMouseLeave: () => this.onMouseLeave(),
                 style: {position: "relative"}
               },
               h("h4", {className: "slds-accordion__summary-heading"},
@@ -1537,18 +1561,27 @@ class ObjectSelector extends React.Component {
                     title: child.fullName,
                     style: {display: "inline-flex", alignItems: "center", gap: "0.5rem"}
                   },
-                  child.fullName + (child.expanded ? " (" + child.childXmlNames.length + ")" : ""),
-                  !child.isFolder && isHovered && !metadataType.toLowerCase().includes("bundle") && h("svg", {
-                    className: "slds-icon slds-icon_x-small slds-icon-text-default",
-                    style: {cursor: "pointer", flexShrink: 0},
-                    viewBox: "0 0 52 52",
-                    onClick: (e) => this.onViewMetadataClick(e, metadataType, metadataName),
-                    title: "View metadata"
-                  },
-                  h("use", {xlinkHref: "symbols.svg#preview"})
-                  )
+                  child.fullName + (child.expanded ? " (" + child.childXmlNames.length + ")" : "")
                   )
                 )
+              ),
+              // The preview action is a real button next to the row's own button (a button cannot
+              // sit inside another one). Its visibility is pure CSS (metadata-retrieve.css): shown
+              // while the row is hovered or holds focus, and kept in the DOM at opacity 0 the rest of
+              // the time so it stays in the Tab order. The explicit tabIndex is deliberate: WebKit
+              // only makes a button a Tab stop with Safari's "Press Tab to highlight each item" off
+              // when it carries an explicit tabindex.
+              canPreview && h("button", {
+                type: "button",
+                className: "sfir-icon-button sfir-metadata-preview",
+                tabIndex: 0,
+                title: "View metadata",
+                "aria-label": "View metadata of " + child.fullName,
+                onClick: (e) => this.onViewMetadataClick(e, metadataType, metadataName)
+              },
+              h("svg", {className: "slds-icon slds-icon_x-small slds-icon-text-default", viewBox: "0 0 52 52", "aria-hidden": "true"},
+                h("use", {xlinkHref: "symbols.svg#preview"})
+              )
               )
               ),
               child.expanded && h("div", {className: "slds-accordion__content", id: "accordion-details-" + child.fullName},
@@ -1560,7 +1593,6 @@ class ObjectSelector extends React.Component {
       );
     };
 
-    const isHovered = this.state.hoveredItem === metadataObject.xmlName;
     const toggleLabel = metadataObject.xmlName + ", press Enter to " + (metadataObject.expanded ? "collapse" : "open") + " the list of " + metadataObject.xmlName + " items";
     return h("li", {className: "slds-accordion__list-item", hidden: metadataObject.hidden, key: metadataObject.xmlName},
       h("section", {className: metadataObject.expanded ? "slds-accordion__section slds-is-open" : "slds-accordion__section"},
