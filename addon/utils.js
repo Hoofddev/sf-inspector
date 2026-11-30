@@ -1405,6 +1405,72 @@ export function isRecordId(recordId) {
 }
 
 /**
+ * Pretty-prints an XML string by walking the DOM, without XSLTProcessor
+ * (browsers are phasing XSLT out). Shared by the REST Explorer and the
+ * metadata preview on Metadata Retrieve.
+ * - Whitespace-only text nodes are dropped (like xsl:strip-space).
+ * - Indents with 2 spaces; empty elements become self-closing tags.
+ * - Elements whose children are only text/CDATA stay on one line.
+ * - CDATA sections, comments and processing instructions are kept.
+ * If the input is not well-formed XML it is returned unchanged.
+ * @param {string} xmlString - The XML to format
+ * @returns {string} The indented XML string
+ */
+export function formatXml(xmlString) {
+  const xmlDoc = new DOMParser().parseFromString(xmlString, "text/xml");
+  if (xmlDoc.getElementsByTagName("parsererror").length > 0) {
+    return xmlString;
+  }
+
+  const indent = "  ";
+  const escText = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const escAttr = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  const cdata = text => "<![CDATA[" + text + "]]>";
+
+  const isText = node => node.nodeType === Node.TEXT_NODE || node.nodeType === Node.CDATA_SECTION_NODE;
+
+  // depth === null renders inline: no indentation and no line breaks, text kept verbatim.
+  const render = (node, depth) => {
+    const inline = depth === null;
+    const pad = inline ? "" : indent.repeat(depth);
+    switch (node.nodeType) {
+      case Node.ELEMENT_NODE: {
+        const name = node.nodeName;
+        const attrs = Array.from(node.attributes).map(a => " " + a.name + "=\"" + escAttr(a.value) + "\"").join("");
+        // Like xsl:strip-space: drop whitespace-only text nodes
+        const kids = Array.from(node.childNodes).filter(c => c.nodeType !== Node.TEXT_NODE || c.nodeValue.trim() !== "");
+        if (kids.length === 0) {
+          return pad + "<" + name + attrs + "/>";
+        }
+        // Text-only elements go on one line. Mixed content (text next to elements) stays inline too,
+        // as the XSLT output did, so re-indenting never changes the text itself.
+        if (inline || kids.some(isText)) {
+          return pad + "<" + name + attrs + ">" + kids.map(c => render(c, null)).join("") + "</" + name + ">";
+        }
+        return [
+          pad + "<" + name + attrs + ">",
+          ...kids.map(c => render(c, depth + 1)),
+          pad + "</" + name + ">"
+        ].filter(Boolean).join("\n");
+      }
+      case Node.TEXT_NODE:
+        return pad + escText(inline ? node.nodeValue : node.nodeValue.trim());
+      case Node.CDATA_SECTION_NODE:
+        return pad + cdata(node.nodeValue);
+      case Node.COMMENT_NODE:
+        return pad + "<!--" + node.nodeValue + "-->";
+      case Node.PROCESSING_INSTRUCTION_NODE:
+        return pad + "<?" + node.target + (node.nodeValue ? " " + node.nodeValue : "") + "?>";
+      default:
+        // Doctype and other node types are dropped, as the XSLT identity transform did.
+        return "";
+    }
+  };
+
+  return Array.from(xmlDoc.childNodes).map(node => render(node, 0)).filter(Boolean).join("\n");
+}
+
+/**
  * Generates a package.xml string from grouped metadata components
  * @param {Map|Object} groupedComponents - Map or Object where keys are metadata types and values are Set or Array of member names
  * @param {Object} [options] - Optional configuration

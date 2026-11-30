@@ -1,7 +1,7 @@
 import {sfConn, apiVersion, XML} from "./inspector.js";
 import Toast from "./components/Toast.js";
 import {PageHeader} from "./components/PageHeader.js";
-import {UserInfoModel, createSpinForMethod, createChangeGuard, copyToClipboard, generatePackageXml} from "./utils.js";
+import {UserInfoModel, createSpinForMethod, createChangeGuard, copyToClipboard, generatePackageXml, formatXml} from "./utils.js";
 import ConfirmModal from "./components/ConfirmModal.js";
 import {Spinner} from "./components/Spinner.js";
 
@@ -351,29 +351,6 @@ class Model {
     });
   }
 
-  formatXml(xmlString) {
-    // Parse the XML string
-    const parser = new DOMParser();
-    const xmlDoc = parser.parseFromString(xmlString, "text/xml");
-
-    // Use XSLT to format the XML with indentation
-    const xsltDoc = parser.parseFromString([
-      '<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform">',
-      '  <xsl:strip-space elements="*"/>',
-      '  <xsl:template match="node()|@*">',
-      '    <xsl:copy><xsl:apply-templates select="node()|@*"/></xsl:copy>',
-      "  </xsl:template>",
-      '  <xsl:output indent="yes"/>',
-      "</xsl:stylesheet>"
-    ].join("\n"), "application/xml");
-
-    const xsltProcessor = new XSLTProcessor();
-    xsltProcessor.importStylesheet(xsltDoc);
-    const resultDoc = xsltProcessor.transformToDocument(xmlDoc);
-    const formattedXml = new XMLSerializer().serializeToString(resultDoc);
-    return formattedXml;
-  }
-
   getMetadataFormat(metadataType) {
     // Code-based metadata types that have a 'body' field with source code
     const codeBasedTypes = ["ApexClass", "ApexTrigger"];
@@ -472,7 +449,7 @@ class Model {
       });
 
       // Format the XML with proper indentation
-      const formattedXml = this.formatXml(xmlContent);
+      const formattedXml = formatXml(xmlContent);
       return {
         content: formattedXml,
         format: "xml",
