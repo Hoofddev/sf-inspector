@@ -227,3 +227,68 @@ select {
   height: 100%;
   padding: 0 1rem;
 }
+
+/* Preview action on a metadata row. Hidden until the row is hovered or holds focus, so a long list
+   is not a column of eyes; opacity rather than visibility/display keeps the button focusable, so
+   Tab still lands on it and :focus-within then reveals it. The heading stops growing on rows that
+   carry one, so the icon sits right after the name instead of at the far edge of the column. */
+.slds-accordion__summary:has(> .sfir-metadata-preview) > .slds-accordion__summary-heading {
+  flex-grow: 0;
+}
+.sfir-metadata-preview {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  align-self: center;
+  /* SLDS keeps the row's heading 8px tall and widens the hit area with negative margins; the
+     negative block margins do the same here, so the 24px button does not make the row taller. */
+  margin: -0.5rem 0 -0.5rem 0.5rem;
+  min-height: 0;
+  height: auto;
+  padding: 0.25rem;
+  border: 0;
+  border-radius: var(--slds-g-radius-border-1, 0.5rem);
+  background: transparent;
+  line-height: 0;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+.slds-accordion__summary:hover > .sfir-metadata-preview,
+.slds-accordion__summary:focus-within > .sfir-metadata-preview,
+.sfir-metadata-preview:focus-visible {
+  opacity: 1;
+}
+.sfir-metadata-preview:hover {
+  background-color: var(--sfi-row-hover);
+}
+.sfir-metadata-preview:hover .slds-icon {
+  fill: var(--sfi-accent-text);
+}
+/* No pointer focus box: a click focuses the button in WebKit (it has an explicit tabindex). The
+   keyboard ring is the accent outline, solid and offset, so it reads against the glass panel and
+   its luminance-separated rows in both schemes rather than depending on a tint. */
+.sfir-metadata-preview:focus {
+  outline: none;
+  box-shadow: none;
+}
+.sfir-metadata-preview:focus-visible {
+  outline: 2px solid var(--sfi-accent);
+  outline-offset: 1px;
+  background-color: var(--sfi-row-hover);
+}
+.sfir-metadata-preview:focus-visible .slds-icon {
+  fill: var(--sfi-accent-text);
+}
+/* Touch screens (iOS) have no hover to reveal it, so there it is always shown. */
+@media (hover: none) {
+  .sfir-metadata-preview {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sfir-metadata-preview {
+    transition: none;
+  }
+}

@@ -280,7 +280,11 @@ class Model {
     copyToClipboard(this.exportedData.csvSerialize(this.separator));
   }
   copyAsJson() {
-    copyToClipboard(JSON.stringify(this.exportedData.records, null, "  "));
+    // Only the records of the rows that pass the results filter, like Copy (CSV) and Copy (Excel).
+    // Row 0 of the table is the header; column 0 of every other row is the record object itself.
+    let {table, rowVisibilities} = this.exportedData;
+    let records = table.slice(1).filter((_, i) => rowVisibilities[i + 1]).map(row => row[0]);
+    copyToClipboard(JSON.stringify(records, null, "  "));
   }
   downloadAsCsv(){
     const csvContent = this.exportedData.csvSerialize(this.separator);

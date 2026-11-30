@@ -78,14 +78,13 @@ SF Inspector is open source and a fork of Salesforce Inspector Reloaded by Thoma
 ## What's New in This Version  *(limit 4000)*
 
 ```
-Data Import has a Paste button. It sits in the corner of the data box and loads what is on your clipboard with a click - Safari asks you to confirm the paste - so you no longer need the keyboard to bring in data. Pressing Cmd+V in the box still works, and the button can be switched off on the Data Import tab in Options.
+Fixes and keyboard access:
 
-Also in this version:
-
-- Opening a Flow Version in Flow Builder now fills the panel's record details: name, created and modified.
-- The Shortcuts tab finds Embedded Service Deployments in Setup.
-- Data Import: "Skip all unknown fields" also skips columns with an invalid field name, and field errors such as an unreadable CSV show in red again instead of the grey of a hint.
-- Placeholder text in fields reads as a hint instead of as content.
+- Data Export: Copy (JSON) now copies only the records the results filter leaves visible, the same as Copy (CSV) and Copy (Excel).
+- Metadata Download: the preview button on each item can be reached with Tab and opened with Return or Space, and closing the preview returns you to where you were.
+- Metadata Download: when a retrieve fails, the spinner stops and the page title loses its "(Loading)" mark.
+- Metadata Download: opening previews in quick succession always shows the last one you opened, and Copy and Download wait until its content has loaded.
+- REST Explorer and the metadata preview format XML in a new way that keeps CDATA sections and comments, and shows XML that is not well-formed as it came in.
 ```
 
 ---
